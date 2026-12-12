@@ -1221,13 +1221,36 @@ function M.snapshot(opts)
       elseif fullscan[root] and have_index then
         mode = "full"
       end
-      local function proceed(m)
+      -- The private index is a cache, but a damaged one (a crash or a full disk while git wrote it, a dead
+      -- process's file taken over) made every later snapshot fail. When a step fails and git cannot even read
+      -- the index, it is thrown away and the snapshot is built once more from scratch.
+      local rebuilt = false
+      local proceed
+      local function or_rebuild(give_up)
+        if rebuilt or not vim.uv.fs_stat(index) then
+          return give_up()
+        end
+        g({ "ls-files", "--stage", "--", ":(literal).xyno-history-index-probe" }, env, function(out)
+          if out then
+            return give_up() -- the index reads fine: the failure is something else
+          end
+          rebuilt = true
+          os.remove(index)
+          fullscan[root] = nil
+          purged[root] = nil
+          have_index = false
+          proceed("initial")
+        end)
+      end
+      function proceed(m)
         scan(root, run, m, env, mine, function(big, changed)
           if not big then
             if changed == "too many" then
               return proceed("full")
             end
-            return finish(nil, false, "scanning the worktree failed")
+            return or_rebuild(function()
+              finish(nil, false, "scanning the worktree failed")
+            end)
           end
           scanned_full = m ~= "fast"
           local excl = {}
@@ -1252,7 +1275,9 @@ function M.snapshot(opts)
             local function tree_of()
               g({ "write-tree" }, env, function(tree, wo)
                 if not tree then
-                  return finish(nil, false, why("git write-tree", wo))
+                  return or_rebuild(function()
+                    finish(nil, false, why("git write-tree", wo))
+                  end)
                 end
                 cb(tree)
               end)
@@ -1275,7 +1300,9 @@ function M.snapshot(opts)
                     "local history: git lock error, snapshots skipped: " .. vim.trim(ao.stderr or "")
                   )
                 end
-                return finish(nil, false, why("git add", ao))
+                return or_rebuild(function()
+                  finish(nil, false, why("git add", ao))
+                end)
               end
               tree_of()
             end)
