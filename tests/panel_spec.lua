@@ -199,6 +199,46 @@ describe("panel", function()
     H.ok(vim.bo[b].modified)
   end)
 
+  it("revert hunk never writes over text typed since the preview was drawn", function()
+    local root = K.mkrepo({ ["a.txt"] = "x\n" })
+    local old = {}
+    for i = 1, 30 do
+      old[#old + 1] = "line" .. i
+    end
+    K.write(root .. "/a.txt", table.concat(old, "\n") .. "\n")
+    snap(root, "a.txt")
+    local new = vim.deepcopy(old)
+    new[28] = "CHANGED-B"
+    K.write(root .. "/a.txt", table.concat(new, "\n") .. "\n")
+    local st = open(root, "file")
+    st.select_snap(#st.snaps)
+    preview_ready(st, "@@")
+    -- typed in the file's buffer (another window) after the preview was drawn
+    local b = vim.fn.bufadd(root .. "/a.txt")
+    vim.fn.bufload(b)
+    vim.api.nvim_buf_set_lines(b, 0, 0, false, { "new one", "new two", "new three" })
+    local typed = vim.api.nvim_buf_get_lines(b, 0, -1, false)
+    vim.api.nvim_set_current_win(st.wins.preview)
+    vim.api.nvim_win_set_cursor(st.wins.preview, { st.hunk_lines[1] + 1, 0 })
+    local msgs, notify = {}, vim.notify
+    vim.notify = function(m)
+      msgs[#msgs + 1] = m
+    end
+    st.actions.revert_hunk()
+    vim.notify = notify
+    H.eq(typed, vim.api.nvim_buf_get_lines(b, 0, -1, false), "nothing was replaced")
+    H.match(msgs[#msgs], "changed since", true)
+    -- the preview was redrawn for the text as it is now: the same key now does what it shows
+    H.wait_for(function()
+      return st.preview_ctx and st.hunk_lines and #st.hunk_lines == 2
+    end, 10000, "redrawn preview")
+    vim.api.nvim_win_set_cursor(st.wins.preview, { st.hunk_lines[2] + 1, 0 })
+    st.actions.revert_hunk()
+    local got = vim.api.nvim_buf_get_lines(b, 0, -1, false)
+    H.eq("new one", got[1])
+    H.eq("line28", got[31])
+  end)
+
   it("a deleted file comes back from a snapshot that had it (written to disk after the question)", function()
     local root = history()
     auto_yes()

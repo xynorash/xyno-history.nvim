@@ -391,6 +391,7 @@ function M.open(opts)
         path = cur_path,
         snap = snap,
         b_lines = b_lines,
+        a_lines = a_lines, -- what the hunk positions were computed from
         have_current = a_lines ~= nil,
         bufnr = bufnr,
         in_snapshot = content ~= nil,
@@ -716,6 +717,17 @@ function M.open(opts)
     if not bufnr then
       bufnr = vim.fn.bufadd(abs(ctx.path))
       vim.fn.bufload(bufnr)
+    end
+    -- the hunk's positions are those of the text the preview was drawn from: replacing them in another
+    -- text deletes whatever has moved there
+    local now = api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local then_ = #ctx.a_lines > 0 and ctx.a_lines or { "" }
+    if not vim.deep_equal(now, then_) then
+      render_preview()
+      return vim.notify(
+        ("local history: %s changed since this preview was drawn; nothing reverted, look again"):format(ctx.path),
+        vim.log.levels.WARN
+      )
     end
     local repl = {}
     for i = sb, sb + cb - 1 do
