@@ -829,7 +829,9 @@ function M.open(opts)
       -- not inside the wipe: deleting the other buffers closes their windows, mid-:tabclose
       vim.schedule(function()
         for _, b in pairs(st.bufs) do
-          if api.nvim_buf_is_valid(b) then
+          -- (only a buffer that is still one of the panel's: this runs after the wipe, and Neovim hands the number
+          -- of a wiped buffer to the next buffer it creates, which can be the user's file by then)
+          if api.nvim_buf_is_valid(b) and vim.bo[b].filetype == "xynohistory" then
             pcall(api.nvim_buf_delete, b, { force = true })
           end
         end

@@ -357,6 +357,22 @@ describe("panel", function()
     end
   end)
 
+  it("the clean-up after the close deletes only the panel's own buffers (a number can be handed on)", function()
+    local root = history()
+    local st = open(root, "file")
+    -- the number of a wiped panel buffer is given to the next buffer created; this stands for it
+    local foreign = vim.api.nvim_create_buf(true, false)
+    vim.bo[foreign].filetype = "rust"
+    st.bufs.stale = foreign
+    local bufs = vim.deepcopy(st.bufs)
+    st.actions.close()
+    vim.wait(100) -- the scheduled clean-up
+    for name, b in pairs(bufs) do
+      H.eq(name == "stale", vim.api.nvim_buf_is_valid(b), name)
+    end
+    pcall(vim.api.nvim_buf_delete, foreign, { force = true })
+  end)
+
   it("outside a repository it says so and opens nothing", function()
     local dir = H.tmpdir()
     K.write(dir .. "/x.txt", "x\n")
